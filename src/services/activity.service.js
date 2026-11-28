@@ -1,0 +1,43 @@
+/** Journal d'audit. `db` = prisma ou client de transaction (pour rester atomique avec l'opération). */
+export const ACTIONS = {
+  LOGIN: 'LOGIN',
+  LOGIN_FAILED: 'LOGIN_FAILED',
+  LOGOUT: 'LOGOUT',
+  PASSWORD_CHANGED: 'PASSWORD_CHANGED',
+  CHEQUE_CREATED: 'CHEQUE_CREATED',
+  CHEQUE_UPDATED: 'CHEQUE_UPDATED',
+  DUE_DATE_CHANGED: 'DUE_DATE_CHANGED',
+  CHEQUE_ARCHIVED: 'CHEQUE_ARCHIVED',
+  CHEQUE_UNARCHIVED: 'CHEQUE_UNARCHIVED',
+  CHEQUE_CANCELLED: 'CHEQUE_CANCELLED',
+  CHEQUE_REACTIVATED: 'CHEQUE_REACTIVATED',
+  DOCUMENT_ADDED: 'DOCUMENT_ADDED',
+  DOCUMENT_REMOVED: 'DOCUMENT_REMOVED',
+  PAYMENT_CONFIRMED: 'PAYMENT_CONFIRMED',
+  PAYMENT_CANCELLED: 'PAYMENT_CANCELLED',
+  CLIENT_CREATED: 'CLIENT_CREATED',
+  CLIENT_UPDATED: 'CLIENT_UPDATED',
+  CLIENT_ARCHIVED: 'CLIENT_ARCHIVED',
+  CLIENT_UNARCHIVED: 'CLIENT_UNARCHIVED',
+  BANK_CREATED: 'BANK_CREATED',
+  BANK_UPDATED: 'BANK_UPDATED',
+  BANK_ARCHIVED: 'BANK_ARCHIVED',
+  BANK_UNARCHIVED: 'BANK_UNARCHIVED',
+  USER_CREATED: 'USER_CREATED',
+  USER_UPDATED: 'USER_UPDATED',
+  USER_ROLE_CHANGED: 'USER_ROLE_CHANGED',
+  USER_PERMISSIONS_CHANGED: 'USER_PERMISSIONS_CHANGED',
+  USER_DEACTIVATED: 'USER_DEACTIVATED',
+  USER_REACTIVATED: 'USER_REACTIVATED',
+  USER_PASSWORD_RESET: 'USER_PASSWORD_RESET',
+  SETTINGS_UPDATED: 'SETTINGS_UPDATED',
+};
+
+export function logActivity(db, { userId = null, action, entity, entityId = null, chequeId = null, clientId = null, details = null, ip = null }) {
+  return db.activityLog.create({
+    data: { userId, action, entity, entityId, chequeId, clientId, details, ip },
+  });
+}
+
+/** Raccourci : extrait l'acteur et l'IP d'une requête Express */
+export const actor = (req) => ({ userId: req.user?.id ?? null, ip: req.ip ?? null });

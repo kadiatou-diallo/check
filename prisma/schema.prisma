@@ -1,0 +1,278 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMINISTRATEUR
+  ASSISTANT
+}
+
+// État STOCKÉ du chèque. Les statuts d'échéance (EN_ATTENTE, EN_RETARD, ...) sont calculés dynamiquement.
+enum ChequeState {
+  ACTIF
+  ANNULE
+}
+
+enum PaymentStatus {
+  CONFIRME
+  ANNULE
+}
+
+enum NotificationType {
+  CHEQUE_CREE
+  ECHEANCE_7J
+  ECHEANCE_3J
+  ECHEANCE_DEMAIN
+  PAIEMENT_ATTENDU
+  CHEQUE_EN_RETARD
+  PAIEMENT_CONFIRME
+  PAIEMENT_PARTIEL
+  PAIEMENT_ANNULE
+  CHEQUE_MODIFIE
+  ECHEANCE_MODIFIEE
+}
+
+enum NotificationPriority {
+  BASSE
+  NORMALE
+  HAUTE
+  CRITIQUE
+}
+
+enum DocumentKind {
+  JUSTIFICATIF
+  PREUVE_PAIEMENT
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  firstName          String
+  lastName           String
+  passwordHash       String
+  role               Role      @default(ASSISTANT)
+  isPrimary          Boolean   @default(false)
+  isActive           Boolean   @default(true)
+  mustChangePassword Boolean   @default(false)
+  // Permissions fines (ASSISTANT). Un ADMINISTRATEUR possède implicitement toutes les permissions.
+  permissions        String[]  @default([])
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  sessions            Session[]
+  chequesCreated      Cheque[]           @relation("ChequeCreatedBy")
+  chequesUpdated      Cheque[]           @relation("ChequeUpdatedBy")
+  paymentsConfirmed   Payment[]          @relation("PaymentConfirmedBy")
+  paymentsCancelled   Payment[]          @relation("PaymentCancelledBy")
+  documents           Document[]
+  activityLogs        ActivityLog[]
+  notificationReads   NotificationRead[]
+
+  @@index([role, isActive])
+}
+
+model Session {
+  id          String    @id @default(cuid())
+  userId      String
+  tokenHash   String    @unique
+  userAgent   String?
+  ip          String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Client {
+  id         String    @id @default(cuid())
+  name       String // Nom et prénom OU raison sociale
+  isCompany  Boolean   @default(false)
+  phone      String?
+  address    String?
+  email      String?
+  notes      String?
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  cheques Cheque[]
+
+  @@index([name])
+  @@index([archivedAt])
+}
+
+model Bank {
+  id         String    @id @default(cuid())
+  name       String
+  code       String?
+  branch     String? // Agence
+  address    String?
+  notes      String?
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  cheques Cheque[]
+
+  @@unique([name, branch])
+  @@index([name])
+}
+
+model Cheque {
+  id           String      @id @default(cuid())
+  reference    String      @unique // CHQ-2026-000001
+  chequeNumber String
+  clientId     String
+  bankId       String
+  amount       Decimal     @db.Decimal(14, 2)
+  paidAmount   Decimal     @default(0) @db.Decimal(14, 2)
+  registeredAt DateTime    @db.Date
+  issueDate    DateTime?   @db.Date
+  dueDate      DateTime    @db.Date
+  description  String?
+  notes        String?
+  state        ChequeState @default(ACTIF)
+  cancelledAt  DateTime?
+  cancelReason String?
+  paidAt       DateTime?   @db.Date // date de solde complet
+  archivedAt   DateTime?
+  createdById  String?
+  updatedById  String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  client    Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  bank      Bank          @relation(fields: [bankId], references: [id], onDelete: Restrict)
+  createdBy User?         @relation("ChequeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?         @relation("ChequeUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  payments  Payment[]
+  documents Document[]
+  logs      ActivityLog[]
+  notifications Notification[]
+
+  @@unique([bankId, chequeNumber])
+  @@index([dueDate])
+  @@index([clientId])
+  @@index([bankId])
+  @@index([state, archivedAt, dueDate])
+  @@index([createdAt])
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  chequeId      String
+  amount        Decimal       @db.Decimal(14, 2)
+  paidAt        DateTime      @db.Date // date effective du paiement
+  bankReference String?
+  notes         String?
+  status        PaymentStatus @default(CONFIRME)
+  confirmedById String?
+  cancelledAt   DateTime?
+  cancelledById String?
+  cancelReason  String?
+  createdAt     DateTime      @default(now())
+
+  cheque      Cheque     @relation(fields: [chequeId], references: [id], onDelete: Restrict)
+  confirmedBy User?      @relation("PaymentConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+  cancelledBy User?      @relation("PaymentCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  documents   Document[]
+
+  @@index([chequeId])
+  @@index([paidAt])
+  @@index([status, paidAt])
+}
+
+// Pièces jointes stockées en base (le disque de Vercel est éphémère). Jamais servies sans authentification.
+model Document {
+  id           String       @id @default(cuid())
+  kind         DocumentKind
+  filename     String
+  mimeType     String
+  size         Int
+  data         Bytes
+  chequeId     String?
+  paymentId    String?
+  uploadedById String?
+  createdAt    DateTime     @default(now())
+
+  cheque     Cheque?  @relation(fields: [chequeId], references: [id], onDelete: Cascade)
+  payment    Payment? @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  uploadedBy User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([chequeId])
+  @@index([paymentId])
+}
+
+// Notifications PERSISTANTES (opérations). Les notifications d'échéance sont calculées dynamiquement.
+model Notification {
+  id        String               @id @default(cuid())
+  key       String               @unique // clé de dédoublonnage
+  type      NotificationType
+  title     String
+  message   String
+  priority  NotificationPriority @default(NORMALE)
+  chequeId  String?
+  createdAt DateTime             @default(now())
+
+  cheque Cheque? @relation(fields: [chequeId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([chequeId])
+}
+
+// État "lu" par utilisateur, pour les notifications persistantes ET dynamiques (identifiées par leur clé).
+model NotificationRead {
+  userId String
+  key    String
+  readAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  chequeId  String?
+  clientId  String?
+  details   Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  cheque Cheque? @relation(fields: [chequeId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([chequeId, createdAt])
+  @@index([clientId, createdAt])
+  @@index([action])
+}
+
+model Sequence {
+  key   String @id
+  value Int    @default(0)
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}

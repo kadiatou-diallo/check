@@ -1,0 +1,36 @@
+{
+  "name": "cheques-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "API REST de gestion des chèques bancaires (Express, Prisma, Neon PostgreSQL)",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "node --env-file=tests/test.env --test",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio",
+    "create-admin": "node scripts/create-admin.js",
+    "postinstall": "prisma generate",
+    "vercel-build": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.2.1",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "decimal.js": "^10.4.3",
+    "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.0.2",
+    "pdfkit": "^0.16.0",
+    "prisma": "^6.2.1",
+    "zod": "^3.24.1"
+  }
+}
